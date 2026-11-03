@@ -11,6 +11,7 @@ const MODELS = [
 const MAX_ATTEMPTS_PER_MODEL = 2;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 
 const getRetryDelay = (response, attempt) => {
   const retryAfter = response.headers.get("retry-after");
@@ -97,7 +98,7 @@ export async function gemini(image, prompt) {
           }`,
         );
 
-        if (res.status !== 429) {
+        if (!RETRYABLE_STATUS_CODES.has(res.status)) {
           throw lastError;
         }
 
@@ -106,7 +107,9 @@ export async function gemini(image, prompt) {
         }
       }
 
-      console.warn(`Gemini model ${model} is rate limited; trying the next model`);
+      console.warn(
+        `Gemini model ${model} is temporarily unavailable; trying the next model`,
+      );
     }
 
     throw lastError || new Error("All Gemini models are unavailable");

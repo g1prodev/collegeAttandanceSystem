@@ -608,13 +608,22 @@ Return ONLY a valid JSON array of objects following this structure. Do not inclu
         <button
           onClick={async () => {
             console.log("Image:", image);
-            const data = await gemini(image,prompt);
-            if (!data) {
-              console.error("No data returned from Gemini API.");
-              return;
+            try {
+              const data = await gemini(image, prompt);
+              if (!data) {
+                console.error("No data returned from Gemini API.");
+                return;
+              }
+              console.log("Data from Gemini API:", data);
+              setDataToInsert((dataToInsert) => [...dataToInsert, ...data]);
+            } catch (error) {
+              console.error("Gemini timetable extraction error:", error);
+              setNotification({
+                type: "error",
+                message:
+                  "Gemini is temporarily unavailable. Please try again later.",
+              });
             }
-            console.log("Data from Gemini API:", data);
-            setDataToInsert( dataToInsert => [...dataToInsert, ...data] );
           }}
         >
           Send Image

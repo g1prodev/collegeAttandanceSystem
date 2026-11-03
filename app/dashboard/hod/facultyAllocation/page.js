@@ -460,13 +460,22 @@ const Page = () => {
         <button
           onClick={async () => {
             console.log("Image:", image);
-            const data = await gemini(image, prompt);
-            console.log("Data from Gemini API:", data);
-            if (!data) {
-              console.error("No data returned from Gemini API.");
-              return;
+            try {
+              const data = await gemini(image, prompt);
+              console.log("Data from Gemini API:", data);
+              if (!data) {
+                console.error("No data returned from Gemini API.");
+                return;
+              }
+              setDataToInsert((dataToInsert) => [...dataToInsert, ...data]);
+            } catch (error) {
+              console.error("Gemini allocation extraction error:", error);
+              setNotification({
+                type: "error",
+                message:
+                  "Gemini is temporarily unavailable. Please try again later.",
+              });
             }
-            setDataToInsert((dataToInsert) => [...dataToInsert, ...data]);
           }}
         >
           Send Image
