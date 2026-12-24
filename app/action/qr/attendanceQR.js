@@ -18,7 +18,7 @@ export async function generateAttendanceToken(sessionId) {
       return { success: false, error: "A valid session ID is required." };
     }
 
-    if (auth.userRole === "faculty") {
+    if (auth.userRole === "faculty" || auth.userRole === "hod") {
       const { data: faculty, error: facultyError } = await supabase
         .from("faculty")
         .select("id")

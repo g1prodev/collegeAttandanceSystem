@@ -1,6 +1,7 @@
 import "./globals.css";
 import LayoutShell from "./component/LayoutShell";
 import ReduxProvider from "./redux/ReduxProvider";
+import { Analytics } from "@vercel/analytics/next";
 
 export const metadata = {
   title: {
@@ -18,6 +19,7 @@ export default function RootLayout({ children }) {
         <ReduxProvider>
           <LayoutShell>{children}</LayoutShell>
         </ReduxProvider>
+        <Analytics />
       </body>
     </html>
   );
