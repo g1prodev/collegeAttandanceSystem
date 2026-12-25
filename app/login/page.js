@@ -1,11 +1,13 @@
 "use client";
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
 import OAuthButton from "../component/OAuthButton";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { loginUser } from "../action/auth/loginUser";
 
 const Login = () => {
+  const params = useSearchParams();
   const [loginError, setLoginError] = useState("");
   const {
     register,
@@ -31,6 +33,11 @@ const Login = () => {
               Please enter your credentials below
             </p>
           </div>
+          {params.get("session") === "expired" && (
+            <p role="status" className="text-sm text-amber-800">
+              Your session has expired. Please sign in again.
+            </p>
+          )}
           {loginError && (
             <p className="text-xs font-medium text-red-500">{loginError}</p>
           )}
@@ -118,7 +125,7 @@ const Login = () => {
 
           <div className="text-center pt-2 border-t border-gray-100">
             <p className="text-xs text-gray-600">
-              Don't have an account?{" "}
+              Don&apos;t have an account?{" "}
               <Link
                 href="/signUp"
                 className="font-semibold text-blue-600 hover:text-blue-500 hover:underline"
@@ -133,4 +140,10 @@ const Login = () => {
   );
 };
 
-export default Login;
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <Login />
+    </Suspense>
+  );
+}

@@ -1,5 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 
 const ROLE_DASHBOARDS = {
   admin: "/dashboard/admin",
@@ -23,93 +23,94 @@ function getUserRole(claims) {
     : null;
 }
 
-function getDashboardPath(role) {
-  return ROLE_DASHBOARDS[role] ?? "/login";
-}
-
 function redirectTo(request, pathname, searchParams) {
   const url = request.nextUrl.clone();
   url.pathname = pathname;
   url.search = searchParams ?? "";
-  return NextResponse.redirect(url);
-}
-
-function getProtectedRoute(pathname) {
-  return PROTECTED_ROUTES.find(({ prefix }) => pathname.startsWith(prefix));
+  return NextResponse.redirect(url, request.method === "POST" ? 303 : 307);
 }
 
 export async function proxy(request) {
-  let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  });
+  const pathname = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
+  const dashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
+  const protectedPage = pathname === "/" || dashboard;
+  const project = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.split(".")[0];
+  const key = `sb-${project}-auth-token`;
+  const sessionCookies = request.cookies.getAll().filter(({ name }) =>
+    name === key || (name.startsWith(key + ".") && /^\d+$/.test(name.slice(key.length + 1))),
+  );
 
+  // Apply refreshes and deletions to whichever response routing selects.
+  const changes = new Map();
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          for (const { name, value, options } of cookiesToSet) {
-            request.cookies.set(name, value, options);
-          }
-
-          response = NextResponse.next({
-            request: {
-              headers: request.headers,
-            },
-          });
-
-          for (const { name, value, options } of cookiesToSet) {
-            response.cookies.set(name, value, options);
+        getAll: () => request.cookies.getAll(),
+        setAll(cookies) {
+          for (const cookie of cookies) {
+            changes.set(cookie.name, cookie);
+            if (cookie.options.maxAge === 0) request.cookies.delete(cookie.name);
+            else request.cookies.set(cookie.name, cookie.value);
           }
         },
       },
     },
   );
 
-  const { data, error } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-  const isAuthenticated = !error && Boolean(claims?.sub);
-  const role = getUserRole(claims);
-  const pathname = request.nextUrl.pathname;
-  const isDashboardRoute =
-    pathname === "/dashboard" || pathname === "/dashboard/";
-  const protectedRoute = getProtectedRoute(pathname);
-
-  if (!isAuthenticated) {
-    if (isDashboardRoute || protectedRoute) {
-      const redirectToPath = `${pathname}${request.nextUrl.search}`;
-      return redirectTo(
-        request,
-        "/login",
-        `?redirectTo=${encodeURIComponent(redirectToPath)}`,
-      );
+  let claims;
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    if (error) throw error;
+    claims = data?.claims;
+  } catch (error) {
+    // A temporary auth outage doesn't invalidate the user's refresh token.
+    if (error?.name === "AuthRetryableFetchError" || error?.status === 429 ||
+        error?.status >= 500 || error instanceof TypeError) {
+      if (!protectedPage) return NextResponse.next();
+      return new NextResponse("Unable to verify your session. Please try again.", {
+        status: 503,
+        headers: { "Cache-Control": "no-store", "Retry-After": "5" },
+      });
     }
-
-    return response;
   }
 
-  if (AUTH_ROUTES.has(pathname)) {
-    if (!role) {
-      return response;
+  let response;
+  if (!claims?.sub) {
+    for (const { name } of sessionCookies) {
+      request.cookies.delete(name);
+      changes.set(name, { name, value: "", options: { path: "/", maxAge: 0 } });
     }
-
-    return redirectTo(request, getDashboardPath(role));
+    if (protectedPage) {
+      const params = new URLSearchParams({
+        redirectTo: request.nextUrl.pathname + request.nextUrl.search,
+      });
+      if (sessionCookies.length) params.set("session", "expired");
+      response = redirectTo(request, "/login", params.toString());
+    }
+  } else {
+    const role = getUserRole(claims);
+    const destination = Object.hasOwn(ROLE_DASHBOARDS, role)
+      ? ROLE_DASHBOARDS[role]
+      : null;
+    const route = PROTECTED_ROUTES.find(({ prefix }) =>
+      pathname === prefix || pathname.startsWith(prefix + "/"),
+    );
+    if (AUTH_ROUTES.has(pathname) && destination) {
+      response = redirectTo(request, destination);
+    } else if (dashboard && !route?.roles.includes(role)) {
+      response = redirectTo(request, destination ?? "/");
+    }
   }
 
-  if (isDashboardRoute) {
-    return redirectTo(request, getDashboardPath(role));
+  response ??= NextResponse.next({ request: { headers: request.headers } });
+  for (const { name, value, options } of changes.values()) {
+    response.cookies.set(name, value, options);
   }
-
-  if (protectedRoute && (!role || !protectedRoute.roles.includes(role))) {
-    return redirectTo(request, getDashboardPath(role));
+  if (changes.size || response.headers.has("location")) {
+    response.headers.set("Cache-Control", "private, no-store");
   }
-
   return response;
 }
 
